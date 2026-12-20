@@ -1,0 +1,103 @@
+"""API, schema, and backward-compatibility contract tests."""
+
+import subprocess
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from codeforge.api import create_app
+from codeforge.config import Settings
+from codeforge.models import EngineeringEvent
+
+
+@pytest.mark.contract
+def test_health_and_error_contracts(tmp_path: Path) -> None:
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'api.db'}",
+        workspaces_dir=tmp_path / "workspaces",
+    )
+    client = TestClient(create_app(settings))
+
+    health = client.get("/api/v1/health")
+    assert health.status_code == 200
+    assert health.json()["status"] == "ok"
+    assert health.json()["db"] == "up"
+
+    bad_repo = client.post(
+        "/api/v1/repositories",
+        json={"name": "bad", "remote_url": "http://127.0.0.1/repo.git", "branch": "main"},
+    )
+    assert bad_repo.status_code == 400
+    body = bad_repo.json()
+    assert body["title"] == "Unsafe Repository"
+    assert body["status"] == 400
+
+    missing = client.get("/api/v1/repositories/nonexistent/snapshots/nonexistent")
+    assert missing.status_code == 404
+    assert missing.json()["status"] == 404
+
+
+@pytest.mark.contract
+def test_repository_ingestion_and_idempotency(tmp_path: Path) -> None:
+    repo_dir = tmp_path / "api-repo"
+    repo_dir.mkdir()
+    subprocess.run(["git", "init", "-b", "main"], cwd=repo_dir, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "config", "user.email", "ci@codeforge.local"],
+        cwd=repo_dir,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "config", "user.name", "CI"],
+        cwd=repo_dir,
+        check=True,
+        capture_output=True,
+    )
+    (repo_dir / "main.py").write_text("print('ok')\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=repo_dir, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=repo_dir, check=True, capture_output=True)
+
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'idem.db'}",
+        workspaces_dir=tmp_path / "workspaces",
+        allow_local_git_repos=True,
+    )
+    client = TestClient(create_app(settings))
+
+    first = client.post(
+        "/api/v1/repositories",
+        headers={"Idempotency-Key": "req-001"},
+        json={"name": "api-repo", "remote_url": str(repo_dir), "branch": "main"},
+    )
+    assert first.status_code == 202
+    first_data = first.json()
+
+    second = client.post(
+        "/api/v1/repositories",
+        headers={"Idempotency-Key": "req-001"},
+        json={"name": "api-repo", "remote_url": str(repo_dir), "branch": "main"},
+    )
+    assert second.status_code == 202
+    assert second.json()["snapshot_id"] == first_data["snapshot_id"]
+
+    status_resp = client.get(
+        f"/api/v1/repositories/{first_data['repo_id']}/snapshots/{first_data['snapshot_id']}"
+    )
+    assert status_resp.status_code == 200
+    assert status_resp.json()["file_count"] == 1
+
+
+@pytest.mark.contract
+def test_engineering_event_backward_compatibility() -> None:
+    historical_payload = {
+        "schema_version": 1,
+        "seq": 0,
+        "event_type": "agent.planned",
+        "payload": {"files": ["src/app.py"]},
+        "legacy_agent_step": "deprecated-value",
+    }
+    event = EngineeringEvent.model_validate(historical_payload)
+    assert event.event_type == "agent.planned"
+    assert event.seq == 0
