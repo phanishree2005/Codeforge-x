@@ -183,6 +183,20 @@ def test_repository_ingestion_and_idempotency(tmp_path: Path) -> None:
     assert get_verify.status_code == 200
     assert get_verify.json()["verification_run_id"] == v_data["verification_run_id"]
 
+    approve_resp = client.post(
+        f"/api/v1/tasks/{task_data['task_id']}/approve",
+        json={"create_draft_pr": False, "target_branch": "main", "actor_id": "lead"},
+    )
+    assert approve_resp.status_code == 200
+    assert approve_resp.json()["state"] == "Approved"
+
+    # Re-approving an already Approved task returns 409 Conflict
+    second_approve = client.post(
+        f"/api/v1/tasks/{task_data['task_id']}/approve",
+        json={"create_draft_pr": False, "target_branch": "main", "actor_id": "lead"},
+    )
+    assert second_approve.status_code == 409
+
 
 @pytest.mark.contract
 def test_engineering_event_backward_compatibility() -> None:

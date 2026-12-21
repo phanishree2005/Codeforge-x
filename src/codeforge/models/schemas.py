@@ -193,3 +193,38 @@ class VerificationRunResponse(BaseModel):
     findings: list[StaticFindingOut]
     duration_ms: int
     created_at: datetime
+
+
+class TaskApproveRequest(BaseModel):
+    """Explicit human approval payload to authorize branch/Draft PR creation."""
+
+    create_draft_pr: bool = True
+    target_branch: str = Field(default="main", min_length=1, max_length=255)
+    comment: str | None = Field(default=None, max_length=4000)
+    actor_id: str = Field(default="engineer", min_length=1, max_length=255)
+
+
+class TaskApproveResponse(BaseModel):
+    """Result of an authorized human approval action."""
+
+    task_id: str
+    state: str
+    branch: str
+    pr_url: str | None = None
+    audit_id: str
+    review_summary: str
+
+
+class TaskRejectRequest(BaseModel):
+    """Human rejection payload."""
+
+    reason: str = Field(min_length=1, max_length=4000)
+    actor_id: str = Field(default="engineer", min_length=1, max_length=255)
+
+
+class TaskRejectResponse(BaseModel):
+    """Result of rejecting a candidate patch."""
+
+    task_id: str
+    state: str
+    audit_id: str

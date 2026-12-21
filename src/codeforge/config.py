@@ -34,6 +34,12 @@ class Settings(BaseSettings):
     max_task_retries: int = Field(default=3, ge=1, le=10)
     max_task_cost_usd: float = Field(default=1.0, ge=0.01)
 
+    # GitHub integration (control-plane only; never mounted in sandboxes)
+    github_token: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("CODEFORGE_GITHUB_TOKEN", "GITHUB_TOKEN"),
+    )
+
 
 def get_settings() -> Settings:
     """Return a fresh Settings instance."""

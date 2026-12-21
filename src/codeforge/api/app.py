@@ -10,6 +10,11 @@ from sqlalchemy.orm import Session
 
 from codeforge import __version__
 from codeforge.config import Settings, get_settings
+from codeforge.github import (
+    ApprovalConflictError,
+    GitHubClient,
+    GitHubCollaborationService,
+)
 from codeforge.ingestion import (
     IngestionError,
     IngestionLimitError,
@@ -32,8 +37,12 @@ from codeforge.models import (
     StaticFinding,
     StaticFindingOut,
     Task,
+    TaskApproveRequest,
+    TaskApproveResponse,
     TaskCreateRequest,
     TaskEventListResponse,
+    TaskRejectRequest,
+    TaskRejectResponse,
     TaskResponse,
     VerificationRun,
     VerificationRunResponse,
@@ -63,6 +72,7 @@ def create_app(
     llm_client: LLMClient | None = None,
     sandbox_runner: SandboxRunner | None = None,
     static_runner: StaticAnalysisRunner | None = None,
+    github_client: GitHubClient | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application."""
     cfg = settings or get_settings()
@@ -92,6 +102,12 @@ def create_app(
     @app.exception_handler(IngestionError)
     async def _handle_ingestion(_: Request, exc: IngestionError) -> JSONResponse:
         return _problem_response(502, "ingestion-failed", "Repository Ingestion Failed", str(exc))
+
+    @app.exception_handler(ApprovalConflictError)
+    async def _handle_approval_conflict(
+        _: Request, exc: ApprovalConflictError
+    ) -> JSONResponse:
+        return _problem_response(409, "approval-conflict", "Approval Not Allowed", str(exc))
 
     @app.exception_handler(HTTPException)
     async def _handle_http_exc(_: Request, exc: HTTPException) -> JSONResponse:
@@ -356,5 +372,62 @@ def create_app(
             .all()
         )
         return _verification_to_response(run, findings)
+
+    @app.post(
+        "/api/v1/tasks/{task_id}/approve",
+        response_model=TaskApproveResponse,
+        tags=["collaboration"],
+    )
+    def approve_task(
+        task_id: str,
+        payload: TaskApproveRequest,
+        db: Annotated[Session, Depends(get_db)],
+    ) -> TaskApproveResponse:
+        task = db.query(Task).filter(Task.id == task_id).one_or_none()
+        if task is None:
+            raise HTTPException(status_code=404, detail="Task not found.")
+        svc = GitHubCollaborationService(cfg, github_client=github_client)
+        outcome = svc.approve_task(
+            db,
+            task_id=task_id,
+            create_draft_pr=payload.create_draft_pr,
+            target_branch=payload.target_branch,
+            comment=payload.comment,
+            actor_id=payload.actor_id,
+        )
+        return TaskApproveResponse(
+            task_id=outcome.task_id,
+            state=outcome.state,
+            branch=outcome.branch,
+            pr_url=outcome.pr_url,
+            audit_id=outcome.audit_id,
+            review_summary=outcome.review_summary,
+        )
+
+    @app.post(
+        "/api/v1/tasks/{task_id}/reject",
+        response_model=TaskRejectResponse,
+        tags=["collaboration"],
+    )
+    def reject_task(
+        task_id: str,
+        payload: TaskRejectRequest,
+        db: Annotated[Session, Depends(get_db)],
+    ) -> TaskRejectResponse:
+        task = db.query(Task).filter(Task.id == task_id).one_or_none()
+        if task is None:
+            raise HTTPException(status_code=404, detail="Task not found.")
+        svc = GitHubCollaborationService(cfg, github_client=github_client)
+        outcome = svc.reject_task(
+            db,
+            task_id=task_id,
+            reason=payload.reason,
+            actor_id=payload.actor_id,
+        )
+        return TaskRejectResponse(
+            task_id=outcome.task_id,
+            state=outcome.state,
+            audit_id=outcome.audit_id,
+        )
 
     return app
