@@ -1,25 +1,53 @@
 """Database and API models package."""
 
-from codeforge.models.db import AuditLog, Base, RepoFile, Repository, Snapshot
+from codeforge.models.db import (
+    AuditLog,
+    Base,
+    EngineeringEventRecord,
+    RepoFile,
+    Repository,
+    Snapshot,
+    Symbol,
+    SymbolEdge,
+    Task,
+)
 from codeforge.models.schemas import (
+    CodeChunkOut,
     EngineeringEvent,
     HealthResponse,
     ProblemDetail,
     RepositoryCreateRequest,
     RepositoryCreateResponse,
+    RKGQueryRequest,
+    RKGQueryResponse,
     SnapshotStatusResponse,
+    SymbolOut,
+    TaskCreateRequest,
+    TaskEventListResponse,
+    TaskResponse,
 )
 
 __all__ = [
     "AuditLog",
     "Base",
+    "CodeChunkOut",
     "EngineeringEvent",
+    "EngineeringEventRecord",
     "HealthResponse",
     "ProblemDetail",
+    "RKGQueryRequest",
+    "RKGQueryResponse",
     "RepoFile",
     "Repository",
     "RepositoryCreateRequest",
     "RepositoryCreateResponse",
     "Snapshot",
     "SnapshotStatusResponse",
+    "Symbol",
+    "SymbolEdge",
+    "SymbolOut",
+    "Task",
+    "TaskCreateRequest",
+    "TaskEventListResponse",
+    "TaskResponse",
 ]

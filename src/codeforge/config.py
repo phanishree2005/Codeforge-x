@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -24,6 +24,15 @@ class Settings(BaseSettings):
     allowed_git_schemes: tuple[str, ...] = ("https",)
     allow_local_git_repos: bool = False
     git_clone_timeout_seconds: int = Field(default=120, ge=5)
+
+    # AI Orchestration & Groq / LiteLLM settings
+    groq_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("CODEFORGE_GROQ_API_KEY", "GROQ_API_KEY"),
+    )
+    default_llm_model: str = "groq/llama-3.3-70b-versatile"
+    max_task_retries: int = Field(default=3, ge=1, le=10)
+    max_task_cost_usd: float = Field(default=1.0, ge=0.01)
 
 
 def get_settings() -> Settings:

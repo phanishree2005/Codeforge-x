@@ -16,15 +16,25 @@ from codeforge.ingestion import (
     IngestionService,
     UnsafeRepositoryError,
 )
+from codeforge.intelligence import RKGService
 from codeforge.models import (
+    EngineeringEvent,
+    EngineeringEventRecord,
     HealthResponse,
     ProblemDetail,
     RepositoryCreateRequest,
     RepositoryCreateResponse,
+    RKGQueryRequest,
+    RKGQueryResponse,
     Snapshot,
     SnapshotStatusResponse,
+    Task,
+    TaskCreateRequest,
+    TaskEventListResponse,
+    TaskResponse,
 )
 from codeforge.models.session import build_engine, init_db, make_session_factory, session_scope
+from codeforge.orchestrator import LLMClient, OrchestratorService
 
 
 def _problem_response(
@@ -42,7 +52,10 @@ def _problem_response(
     return JSONResponse(status_code=status_code, content=problem.model_dump())
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    llm_client: LLMClient | None = None,
+) -> FastAPI:
     """Create and configure the FastAPI application."""
     cfg = settings or get_settings()
     engine = build_engine(cfg.database_url)
@@ -100,6 +113,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             branch=payload.branch,
             idempotency_key=idempotency_key,
         )
+        RKGService().index_snapshot(db, snapshot.id)
         return RepositoryCreateResponse(
             repo_id=snapshot.repo_id,
             snapshot_id=snapshot.id,
@@ -136,6 +150,119 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             total_bytes=snapshot.total_bytes,
             secret_findings_count=snapshot.secret_findings_count,
             created_at=snapshot.created_at,
+        )
+
+    @app.post(
+        "/api/v1/repositories/{repo_id}/snapshots/{snapshot_id}/query",
+        response_model=RKGQueryResponse,
+        tags=["intelligence"],
+    )
+    def query_snapshot(
+        repo_id: str,
+        snapshot_id: str,
+        payload: RKGQueryRequest,
+        db: Annotated[Session, Depends(get_db)],
+    ) -> RKGQueryResponse:
+        snapshot = (
+            db.query(Snapshot)
+            .filter(Snapshot.id == snapshot_id, Snapshot.repo_id == repo_id)
+            .one_or_none()
+        )
+        if snapshot is None:
+            raise HTTPException(status_code=404, detail="Snapshot not found.")
+        return RKGService().query_context(
+            db,
+            snapshot_id=snapshot.id,
+            query=payload.query,
+            token_budget=payload.token_budget,
+            include_impact_graph=payload.include_impact_graph,
+        )
+
+    def _task_to_response(t: Task) -> TaskResponse:
+        return TaskResponse(
+            task_id=t.id,
+            repo_id=t.repo_id,
+            snapshot_id=t.snapshot_id,
+            state=t.state,
+            model=t.model,
+            diagnosis_summary=t.diagnosis_summary,
+            patch_diff=t.patch_diff,
+            confidence_score=t.confidence_score,
+            total_tokens=t.total_tokens,
+            total_cost_usd=t.total_cost_usd,
+            error_message=t.error_message,
+            created_at=t.created_at,
+            updated_at=t.updated_at,
+        )
+
+    @app.post(
+        "/api/v1/tasks",
+        response_model=TaskResponse,
+        status_code=status.HTTP_202_ACCEPTED,
+        tags=["tasks"],
+    )
+    def create_task(
+        payload: TaskCreateRequest,
+        db: Annotated[Session, Depends(get_db)],
+        idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+    ) -> TaskResponse:
+        snapshot = (
+            db.query(Snapshot)
+            .filter(Snapshot.id == payload.snapshot_id, Snapshot.repo_id == payload.repo_id)
+            .one_or_none()
+        )
+        if snapshot is None:
+            raise HTTPException(status_code=404, detail="Snapshot not found.")
+
+        orch = OrchestratorService(cfg, llm_client=llm_client)
+        task = orch.run_task(
+            db,
+            repo_id=payload.repo_id,
+            snapshot_id=payload.snapshot_id,
+            issue_title=payload.issue_title,
+            issue_body=payload.issue_body,
+            model=payload.model,
+            max_cost_usd=payload.max_cost_usd,
+            token_budget=payload.token_budget,
+            idempotency_key=idempotency_key,
+        )
+        return _task_to_response(task)
+
+    @app.get("/api/v1/tasks/{task_id}", response_model=TaskResponse, tags=["tasks"])
+    def get_task(task_id: str, db: Annotated[Session, Depends(get_db)]) -> TaskResponse:
+        task = db.query(Task).filter(Task.id == task_id).one_or_none()
+        if task is None:
+            raise HTTPException(status_code=404, detail="Task not found.")
+        return _task_to_response(task)
+
+    @app.get(
+        "/api/v1/tasks/{task_id}/events",
+        response_model=TaskEventListResponse,
+        tags=["tasks"],
+    )
+    def get_task_events(
+        task_id: str, db: Annotated[Session, Depends(get_db)]
+    ) -> TaskEventListResponse:
+        task = db.query(Task).filter(Task.id == task_id).one_or_none()
+        if task is None:
+            raise HTTPException(status_code=404, detail="Task not found.")
+        records = (
+            db.query(EngineeringEventRecord)
+            .filter(EngineeringEventRecord.task_id == task_id)
+            .order_by(EngineeringEventRecord.seq.asc())
+            .all()
+        )
+        return TaskEventListResponse(
+            task_id=task_id,
+            events=[
+                EngineeringEvent(
+                    schema_version=r.schema_version,
+                    seq=r.seq,
+                    event_type=r.event_type,
+                    payload=r.payload,
+                )
+                for r in records
+            ],
         )
 
     return app

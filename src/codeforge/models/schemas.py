@@ -59,6 +59,47 @@ class SnapshotStatusResponse(BaseModel):
     created_at: datetime
 
 
+class SymbolOut(BaseModel):
+    """Serialized RKG symbol node."""
+
+    fqn: str
+    name: str
+    kind: str
+    file_path: str
+    start_line: int
+    end_line: int
+
+
+class CodeChunkOut(BaseModel):
+    """Retrieved code context chunk ranked by RKG + lexical relevance."""
+
+    file_path: str
+    symbol_fqn: str
+    kind: str
+    start_line: int
+    end_line: int
+    score: float
+    content: str
+
+
+class RKGQueryRequest(BaseModel):
+    """Query payload for Adaptive Context Retrieval & Impact Graph."""
+
+    query: str = Field(min_length=1, max_length=2000)
+    token_budget: int = Field(default=16000, ge=256, le=128000)
+    include_impact_graph: bool = True
+
+
+class RKGQueryResponse(BaseModel):
+    """Ranked context chunks and 1-hop impacted symbols/tests."""
+
+    snapshot_id: str
+    chunks: list[CodeChunkOut]
+    related_symbols: list[SymbolOut]
+    impacted_tests: list[SymbolOut]
+    total_tokens: int
+
+
 class EngineeringEvent(BaseModel):
     """Versioned immutable engineering event with forward-compatible deprecation handling."""
 
@@ -78,3 +119,40 @@ class EngineeringEvent(BaseModel):
             for field_name in cls._DEPRECATED_FIELDS:
                 data.pop(field_name, None)
         return data
+
+
+class TaskCreateRequest(BaseModel):
+    """Request payload to start an autonomous engineering task."""
+
+    repo_id: str
+    snapshot_id: str
+    issue_title: str = Field(min_length=1, max_length=500)
+    issue_body: str = Field(min_length=1, max_length=20000)
+    model: str | None = None
+    max_cost_usd: float = Field(default=1.0, ge=0.01, le=50.0)
+    token_budget: int = Field(default=12000, ge=512, le=64000)
+
+
+class TaskResponse(BaseModel):
+    """Autonomous engineering task status and generated patch."""
+
+    task_id: str
+    repo_id: str
+    snapshot_id: str
+    state: str
+    model: str
+    diagnosis_summary: str | None = None
+    patch_diff: str | None = None
+    confidence_score: float | None = None
+    total_tokens: int
+    total_cost_usd: float
+    error_message: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class TaskEventListResponse(BaseModel):
+    """Ordered event stream for a task."""
+
+    task_id: str
+    events: list[EngineeringEvent]

@@ -9,6 +9,32 @@ from fastapi.testclient import TestClient
 from codeforge.api import create_app
 from codeforge.config import Settings
 from codeforge.models import EngineeringEvent
+from codeforge.orchestrator import LLMResult
+
+
+class _ContractMockLLM:
+    def complete(self, *, model: str, system_prompt: str, user_prompt: str) -> LLMResult:
+        if "unified diff" in system_prompt.lower():
+            return LLMResult(
+                content=(
+                    "```diff\n"
+                    "--- a/main.py\n"
+                    "+++ b/main.py\n"
+                    "@@ -1,1 +1,1 @@\n"
+                    "-print('ok')\n"
+                    "+print('fixed')\n"
+                    "```"
+                ),
+                prompt_tokens=50,
+                completion_tokens=20,
+                cost_usd=0.0005,
+            )
+        return LLMResult(
+            content="Root cause in main.py",
+            prompt_tokens=40,
+            completion_tokens=15,
+            cost_usd=0.0004,
+        )
 
 
 @pytest.mark.contract
@@ -17,7 +43,7 @@ def test_health_and_error_contracts(tmp_path: Path) -> None:
         database_url=f"sqlite:///{tmp_path / 'api.db'}",
         workspaces_dir=tmp_path / "workspaces",
     )
-    client = TestClient(create_app(settings))
+    client = TestClient(create_app(settings, llm_client=_ContractMockLLM()))
 
     health = client.get("/api/v1/health")
     assert health.status_code == 200
@@ -64,7 +90,7 @@ def test_repository_ingestion_and_idempotency(tmp_path: Path) -> None:
         workspaces_dir=tmp_path / "workspaces",
         allow_local_git_repos=True,
     )
-    client = TestClient(create_app(settings))
+    client = TestClient(create_app(settings, llm_client=_ContractMockLLM()))
 
     first = client.post(
         "/api/v1/repositories",
@@ -87,6 +113,33 @@ def test_repository_ingestion_and_idempotency(tmp_path: Path) -> None:
     )
     assert status_resp.status_code == 200
     assert status_resp.json()["file_count"] == 1
+
+    query_resp = client.post(
+        f"/api/v1/repositories/{first_data['repo_id']}/snapshots/{first_data['snapshot_id']}/query",
+        json={"query": "main", "token_budget": 4096, "include_impact_graph": True},
+    )
+    assert query_resp.status_code == 200
+    assert "chunks" in query_resp.json()
+    assert "impacted_tests" in query_resp.json()
+
+    task_resp = client.post(
+        "/api/v1/tasks",
+        headers={"Idempotency-Key": "task-001"},
+        json={
+            "repo_id": first_data["repo_id"],
+            "snapshot_id": first_data["snapshot_id"],
+            "issue_title": "Fix greeting",
+            "issue_body": "Change ok to fixed in main.py",
+        },
+    )
+    assert task_resp.status_code == 202
+    task_data = task_resp.json()
+    assert task_data["state"] == "Completed"
+    assert "+print('fixed')" in task_data["patch_diff"]
+
+    events_resp = client.get(f"/api/v1/tasks/{task_data['task_id']}/events")
+    assert events_resp.status_code == 200
+    assert len(events_resp.json()["events"]) == 4
 
 
 @pytest.mark.contract

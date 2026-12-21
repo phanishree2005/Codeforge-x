@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy import (
     BigInteger,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -94,6 +95,83 @@ class RepoFile(Base):
     line_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
     snapshot: Mapped[Snapshot] = relationship(back_populates="files")
+
+
+class Symbol(Base):
+    """AST-extracted symbol node in the Repository Knowledge Graph."""
+
+    __tablename__ = "symbols"
+    __table_args__ = (
+        Index("ix_symbols_snapshot_fqn", "snapshot_id", "fqn"),
+        Index("ix_symbols_snapshot_name", "snapshot_id", "name"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
+    snapshot_id: Mapped[str] = mapped_column(ForeignKey("snapshots.id", ondelete="CASCADE"))
+    file_id: Mapped[str] = mapped_column(ForeignKey("repo_files.id", ondelete="CASCADE"))
+    fqn: Mapped[str] = mapped_column(Text, nullable=False)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    start_line: Mapped[int] = mapped_column(Integer, nullable=False)
+    end_line: Mapped[int] = mapped_column(Integer, nullable=False)
+    signature_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class SymbolEdge(Base):
+    """Directed dependency/call/test edge between two symbols in a snapshot."""
+
+    __tablename__ = "symbol_edges"
+    __table_args__ = (
+        Index("ix_edges_src", "snapshot_id", "source_symbol_id", "edge_type"),
+        Index("ix_edges_dst", "snapshot_id", "target_symbol_id", "edge_type"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
+    snapshot_id: Mapped[str] = mapped_column(ForeignKey("snapshots.id", ondelete="CASCADE"))
+    source_symbol_id: Mapped[str] = mapped_column(ForeignKey("symbols.id", ondelete="CASCADE"))
+    target_symbol_id: Mapped[str] = mapped_column(ForeignKey("symbols.id", ondelete="CASCADE"))
+    edge_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    weight: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
+
+
+class Task(Base):
+    """Autonomous software engineering task and its generated patch."""
+
+    __tablename__ = "tasks"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
+    repo_id: Mapped[str] = mapped_column(ForeignKey("repositories.id", ondelete="CASCADE"))
+    snapshot_id: Mapped[str] = mapped_column(ForeignKey("snapshots.id", ondelete="CASCADE"))
+    idempotency_key: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
+    issue_title: Mapped[str] = mapped_column(String(500), nullable=False)
+    issue_body: Mapped[str] = mapped_column(Text, nullable=False)
+    model: Mapped[str] = mapped_column(String(255), nullable=False)
+    state: Mapped[str] = mapped_column(String(32), nullable=False, default="Ingesting")
+    diagnosis_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    patch_diff: Mapped[str | None] = mapped_column(Text, nullable=True)
+    confidence_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    total_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_cost_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, onupdate=_utc_now
+    )
+
+
+class EngineeringEventRecord(Base):
+    """Immutable ordered event log for a task."""
+
+    __tablename__ = "engineering_events"
+    __table_args__ = (UniqueConstraint("task_id", "seq", name="uq_task_event_seq"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"))
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    schema_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    event_type: Mapped[str] = mapped_column(String(128), nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
 
 
 class AuditLog(Base):
