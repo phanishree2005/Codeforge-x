@@ -156,3 +156,40 @@ class TaskEventListResponse(BaseModel):
 
     task_id: str
     events: list[EngineeringEvent]
+
+
+class StaticFindingOut(BaseModel):
+    """Serialized Semgrep SARIF finding."""
+
+    rule_id: str
+    severity: str
+    file_path: str
+    start_line: int
+    cwe: str | None = None
+    message: str
+
+
+class ConfidenceBreakdown(BaseModel):
+    """Weighted Patch Confidence score breakdown."""
+
+    s_test: float
+    s_sast: float
+    s_diff: float
+    s_evidence: float
+    total: float
+    passed_gate: bool
+
+
+class VerificationRunResponse(BaseModel):
+    """Verification gate results and Patch Confidence report."""
+
+    verification_run_id: str
+    task_id: str
+    tests_selected: int
+    tests_passed: int
+    tests_failed: int
+    semgrep_blocking_count: int
+    confidence: ConfidenceBreakdown
+    findings: list[StaticFindingOut]
+    duration_ms: int
+    created_at: datetime

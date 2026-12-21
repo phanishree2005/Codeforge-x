@@ -10,6 +10,24 @@ from codeforge.api import create_app
 from codeforge.config import Settings
 from codeforge.models import EngineeringEvent
 from codeforge.orchestrator import LLMResult
+from codeforge.verification import ParsedStaticFinding, TestExecutionResult
+
+
+class _ContractSandbox:
+    def run_tests(
+        self, *, workspace: Path, patch_diff: str, test_paths: list[str]
+    ) -> TestExecutionResult:
+        return TestExecutionResult(
+            tests_selected=max(1, len(test_paths)),
+            tests_passed=max(1, len(test_paths)),
+            tests_failed=0,
+            output="ok",
+        )
+
+
+class _ContractSemgrep:
+    def scan(self, workspace: Path) -> list[ParsedStaticFinding]:
+        return []
 
 
 class _ContractMockLLM:
@@ -43,7 +61,14 @@ def test_health_and_error_contracts(tmp_path: Path) -> None:
         database_url=f"sqlite:///{tmp_path / 'api.db'}",
         workspaces_dir=tmp_path / "workspaces",
     )
-    client = TestClient(create_app(settings, llm_client=_ContractMockLLM()))
+    client = TestClient(
+        create_app(
+            settings,
+            llm_client=_ContractMockLLM(),
+            sandbox_runner=_ContractSandbox(),
+            static_runner=_ContractSemgrep(),
+        )
+    )
 
     health = client.get("/api/v1/health")
     assert health.status_code == 200
@@ -90,7 +115,14 @@ def test_repository_ingestion_and_idempotency(tmp_path: Path) -> None:
         workspaces_dir=tmp_path / "workspaces",
         allow_local_git_repos=True,
     )
-    client = TestClient(create_app(settings, llm_client=_ContractMockLLM()))
+    client = TestClient(
+        create_app(
+            settings,
+            llm_client=_ContractMockLLM(),
+            sandbox_runner=_ContractSandbox(),
+            static_runner=_ContractSemgrep(),
+        )
+    )
 
     first = client.post(
         "/api/v1/repositories",
@@ -140,6 +172,16 @@ def test_repository_ingestion_and_idempotency(tmp_path: Path) -> None:
     events_resp = client.get(f"/api/v1/tasks/{task_data['task_id']}/events")
     assert events_resp.status_code == 200
     assert len(events_resp.json()["events"]) == 4
+
+    verify_resp = client.post(f"/api/v1/tasks/{task_data['task_id']}/verify")
+    assert verify_resp.status_code == 200
+    v_data = verify_resp.json()
+    assert v_data["confidence"]["passed_gate"] is True
+    assert v_data["semgrep_blocking_count"] == 0
+
+    get_verify = client.get(f"/api/v1/tasks/{task_data['task_id']}/verification")
+    assert get_verify.status_code == 200
+    assert get_verify.json()["verification_run_id"] == v_data["verification_run_id"]
 
 
 @pytest.mark.contract

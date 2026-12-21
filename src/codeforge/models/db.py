@@ -8,6 +8,7 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     DateTime,
     Float,
     ForeignKey,
@@ -172,6 +173,50 @@ class EngineeringEventRecord(Base):
     event_type: Mapped[str] = mapped_column(String(128), nullable=False)
     payload: Mapped[dict[str, Any]] = mapped_column(default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+
+
+class VerificationRun(Base):
+    """Independent test + Semgrep verification run and Patch Confidence breakdown."""
+
+    __tablename__ = "verification_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"))
+    tests_selected: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    tests_passed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    tests_failed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    semgrep_blocking_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    s_test: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    s_sast: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    s_diff: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    s_evidence: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    confidence_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    passed_gate: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+
+    findings: Mapped[list[StaticFinding]] = relationship(
+        back_populates="verification_run", cascade="all, delete-orphan"
+    )
+
+
+class StaticFinding(Base):
+    """Normalized Semgrep SARIF finding attached to a verification run."""
+
+    __tablename__ = "static_findings"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
+    verification_run_id: Mapped[str] = mapped_column(
+        ForeignKey("verification_runs.id", ondelete="CASCADE")
+    )
+    rule_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    severity: Mapped[str] = mapped_column(String(32), nullable=False)
+    file_path: Mapped[str] = mapped_column(Text, nullable=False)
+    start_line: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    cwe: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+
+    verification_run: Mapped[VerificationRun] = relationship(back_populates="findings")
 
 
 class AuditLog(Base):

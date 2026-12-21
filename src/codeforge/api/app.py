@@ -18,6 +18,7 @@ from codeforge.ingestion import (
 )
 from codeforge.intelligence import RKGService
 from codeforge.models import (
+    ConfidenceBreakdown,
     EngineeringEvent,
     EngineeringEventRecord,
     HealthResponse,
@@ -28,13 +29,18 @@ from codeforge.models import (
     RKGQueryResponse,
     Snapshot,
     SnapshotStatusResponse,
+    StaticFinding,
+    StaticFindingOut,
     Task,
     TaskCreateRequest,
     TaskEventListResponse,
     TaskResponse,
+    VerificationRun,
+    VerificationRunResponse,
 )
 from codeforge.models.session import build_engine, init_db, make_session_factory, session_scope
 from codeforge.orchestrator import LLMClient, OrchestratorService
+from codeforge.verification import SandboxRunner, StaticAnalysisRunner, VerificationService
 
 
 def _problem_response(
@@ -55,6 +61,8 @@ def _problem_response(
 def create_app(
     settings: Settings | None = None,
     llm_client: LLMClient | None = None,
+    sandbox_runner: SandboxRunner | None = None,
+    static_runner: StaticAnalysisRunner | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application."""
     cfg = settings or get_settings()
@@ -264,5 +272,89 @@ def create_app(
                 for r in records
             ],
         )
+
+    def _verification_to_response(
+        run: VerificationRun, findings: list[StaticFinding]
+    ) -> VerificationRunResponse:
+        return VerificationRunResponse(
+            verification_run_id=run.id,
+            task_id=run.task_id,
+            tests_selected=run.tests_selected,
+            tests_passed=run.tests_passed,
+            tests_failed=run.tests_failed,
+            semgrep_blocking_count=run.semgrep_blocking_count,
+            confidence=ConfidenceBreakdown(
+                s_test=run.s_test,
+                s_sast=run.s_sast,
+                s_diff=run.s_diff,
+                s_evidence=run.s_evidence,
+                total=run.confidence_score,
+                passed_gate=run.passed_gate,
+            ),
+            findings=[
+                StaticFindingOut(
+                    rule_id=f.rule_id,
+                    severity=f.severity,
+                    file_path=f.file_path,
+                    start_line=f.start_line,
+                    cwe=f.cwe,
+                    message=f.message,
+                )
+                for f in findings
+            ],
+            duration_ms=run.duration_ms,
+            created_at=run.created_at,
+        )
+
+    @app.post(
+        "/api/v1/tasks/{task_id}/verify",
+        response_model=VerificationRunResponse,
+        tags=["verification"],
+    )
+    def verify_task(
+        task_id: str,
+        db: Annotated[Session, Depends(get_db)],
+    ) -> VerificationRunResponse:
+        task = db.query(Task).filter(Task.id == task_id).one_or_none()
+        if task is None:
+            raise HTTPException(status_code=404, detail="Task not found.")
+        if not task.patch_diff:
+            raise HTTPException(status_code=422, detail="Task has no patch_diff to verify.")
+
+        svc = VerificationService(
+            sandbox_runner=sandbox_runner,
+            static_runner=static_runner,
+        )
+        run = svc.verify_task(db, task_id=task_id)
+        findings = (
+            db.query(StaticFinding)
+            .filter(StaticFinding.verification_run_id == run.id)
+            .all()
+        )
+        return _verification_to_response(run, findings)
+
+    @app.get(
+        "/api/v1/tasks/{task_id}/verification",
+        response_model=VerificationRunResponse,
+        tags=["verification"],
+    )
+    def get_task_verification(
+        task_id: str,
+        db: Annotated[Session, Depends(get_db)],
+    ) -> VerificationRunResponse:
+        run = (
+            db.query(VerificationRun)
+            .filter(VerificationRun.task_id == task_id)
+            .order_by(VerificationRun.created_at.desc())
+            .first()
+        )
+        if run is None:
+            raise HTTPException(status_code=404, detail="Verification run not found.")
+        findings = (
+            db.query(StaticFinding)
+            .filter(StaticFinding.verification_run_id == run.id)
+            .all()
+        )
+        return _verification_to_response(run, findings)
 
     return app

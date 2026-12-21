@@ -7,12 +7,15 @@ from codeforge.models.db import (
     RepoFile,
     Repository,
     Snapshot,
+    StaticFinding,
     Symbol,
     SymbolEdge,
     Task,
+    VerificationRun,
 )
 from codeforge.models.schemas import (
     CodeChunkOut,
+    ConfidenceBreakdown,
     EngineeringEvent,
     HealthResponse,
     ProblemDetail,
@@ -21,16 +24,19 @@ from codeforge.models.schemas import (
     RKGQueryRequest,
     RKGQueryResponse,
     SnapshotStatusResponse,
+    StaticFindingOut,
     SymbolOut,
     TaskCreateRequest,
     TaskEventListResponse,
     TaskResponse,
+    VerificationRunResponse,
 )
 
 __all__ = [
     "AuditLog",
     "Base",
     "CodeChunkOut",
+    "ConfidenceBreakdown",
     "EngineeringEvent",
     "EngineeringEventRecord",
     "HealthResponse",
@@ -43,6 +49,8 @@ __all__ = [
     "RepositoryCreateResponse",
     "Snapshot",
     "SnapshotStatusResponse",
+    "StaticFinding",
+    "StaticFindingOut",
     "Symbol",
     "SymbolEdge",
     "SymbolOut",
@@ -50,4 +58,6 @@ __all__ = [
     "TaskCreateRequest",
     "TaskEventListResponse",
     "TaskResponse",
+    "VerificationRun",
+    "VerificationRunResponse",
 ]
