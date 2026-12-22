@@ -111,7 +111,10 @@ class DockerSemgrepRunner:
             check=False,
         )
         # Semgrep returns 0 (clean) or 1 (findings found); >1 indicates tool error.
-        if proc.returncode not in (0, 1):
+        # Docker CLI on Windows may also return 1 when the daemon pipe is unavailable.
+        if proc.returncode not in (0, 1) or (
+            proc.returncode == 1 and not proc.stdout.strip() and proc.stderr.strip()
+        ):
             raise RuntimeError(
                 f"Semgrep container failed (exit {proc.returncode}): {proc.stderr.strip()}"
             )

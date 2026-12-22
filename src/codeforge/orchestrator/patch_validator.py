@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import re
 import subprocess
 from pathlib import Path, PurePosixPath
@@ -10,14 +11,45 @@ from unidiff.errors import UnidiffParseError
 from unidiff.patch import PatchSet
 
 _FENCE_RE = re.compile(r"```(?:diff|patch)?\s*\n(.*?)```", re.DOTALL)
+_SR_RE = re.compile(
+    r"<<<FILE:\s*(.+?)\s*>>>\s*\n<<<SEARCH>>>\n(.*?)\n<<<REPLACE>>>\n(.*?)\n<<<END>>>",
+    re.DOTALL,
+)
 
 
 class PatchValidationError(ValueError):
     """Raised when a generated patch is malformed, unsafe, or fails git apply --check."""
 
 
-def extract_unified_diff(raw_text: str) -> str:
-    """Extract unified diff content from raw LLM output (stripping markdown fences)."""
+def extract_unified_diff(raw_text: str, workspace: Path | None = None) -> str:
+    """Extract unified diff or convert search/replace blocks into an exact unified diff."""
+    sr_matches = list(_SR_RE.finditer(raw_text))
+    if sr_matches and workspace is not None:
+        diffs: list[str] = []
+        for m in sr_matches:
+            rel_path = _validate_rel_path(m.group(1))
+            search_block = m.group(2)
+            replace_block = m.group(3)
+            target = (workspace / rel_path).resolve()
+            if not target.is_relative_to(workspace.resolve()) or not target.is_file():
+                raise PatchValidationError(f"Target file does not exist: '{rel_path}'.")
+            original = target.read_text(encoding="utf-8", errors="replace")
+            if search_block not in original:
+                raise PatchValidationError(
+                    f"SEARCH block not found verbatim in '{rel_path}'."
+                )
+            updated = original.replace(search_block, replace_block, 1)
+            udiff = "".join(
+                difflib.unified_diff(
+                    original.splitlines(keepends=True),
+                    updated.splitlines(keepends=True),
+                    fromfile=f"a/{rel_path}",
+                    tofile=f"b/{rel_path}",
+                )
+            )
+            diffs.append(udiff)
+        return "".join(diffs)
+
     match = _FENCE_RE.search(raw_text)
     text = match.group(1) if match else raw_text
     cleaned = text.strip()

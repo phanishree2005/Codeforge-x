@@ -130,7 +130,7 @@ class TaskCreateRequest(BaseModel):
     issue_body: str = Field(min_length=1, max_length=20000)
     model: str | None = None
     max_cost_usd: float = Field(default=1.0, ge=0.01, le=50.0)
-    token_budget: int = Field(default=12000, ge=512, le=64000)
+    token_budget: int = Field(default=3000, ge=512, le=64000)
 
 
 class TaskResponse(BaseModel):

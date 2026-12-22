@@ -109,11 +109,17 @@ class DockerSandboxRunner:
                 timeout=self._timeout_s,
                 check=False,
             )
+            combined_out = (proc.stdout + "\n" + proc.stderr).strip()
+            if proc.returncode != 0 and (
+                "dockerDesktopLinuxEngine" in proc.stderr
+                or "Cannot connect to the Docker daemon" in proc.stderr
+            ):
+                raise RuntimeError(f"Docker sandbox unavailable: {proc.stderr.strip()}")
             passed = len(targets) if proc.returncode == 0 else 0
             failed = 0 if proc.returncode == 0 else max(1, len(targets))
             return TestExecutionResult(
                 tests_selected=len(targets),
                 tests_passed=passed,
                 tests_failed=failed,
-                output=(proc.stdout + "\n" + proc.stderr).strip(),
+                output=combined_out,
             )

@@ -30,7 +30,7 @@ class Settings(BaseSettings):
         default=None,
         validation_alias=AliasChoices("CODEFORGE_GROQ_API_KEY", "GROQ_API_KEY"),
     )
-    default_llm_model: str = "groq/llama-3.3-70b-versatile"
+    default_llm_model: str = "groq/openai/gpt-oss-120b"
     max_task_retries: int = Field(default=3, ge=1, le=10)
     max_task_cost_usd: float = Field(default=1.0, ge=0.01)
 
