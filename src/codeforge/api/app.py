@@ -4,6 +4,7 @@ from collections.abc import Generator
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -84,6 +85,13 @@ def create_app(
         title="CODEFORGE X API",
         version=__version__,
         openapi_url="/api/v1/openapi.json",
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(cfg.cors_origins),
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
     )
 
     def get_db() -> Generator[Session]:

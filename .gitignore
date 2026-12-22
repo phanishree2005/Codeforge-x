@@ -8,4 +8,6 @@ __pycache__/
 *.sqlite3
 workspaces/
 upstream/
+frontend/node_modules/
+frontend/.next/
 .env

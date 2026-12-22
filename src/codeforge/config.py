@@ -39,6 +39,7 @@ class Settings(BaseSettings):
         default=None,
         validation_alias=AliasChoices("CODEFORGE_GITHUB_TOKEN", "GITHUB_TOKEN"),
     )
+    cors_origins: tuple[str, ...] = ("http://localhost:3000", "http://127.0.0.1:3000")
 
 
 def get_settings() -> Settings:
