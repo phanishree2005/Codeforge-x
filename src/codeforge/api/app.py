@@ -49,6 +49,7 @@ from codeforge.models import (
     VerificationRunResponse,
 )
 from codeforge.models.session import build_engine, init_db, make_session_factory, session_scope
+from codeforge.observability import traced_span
 from codeforge.orchestrator import LLMClient, OrchestratorService
 from codeforge.verification import SandboxRunner, StaticAnalysisRunner, VerificationService
 
@@ -137,15 +138,16 @@ def create_app(
         db: Annotated[Session, Depends(get_db)],
         idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
     ) -> RepositoryCreateResponse:
-        service = IngestionService(cfg)
-        snapshot = service.ingest_repository(
-            db,
-            name=payload.name,
-            remote_url=payload.remote_url,
-            branch=payload.branch,
-            idempotency_key=idempotency_key,
-        )
-        RKGService().index_snapshot(db, snapshot.id)
+        with traced_span("api.ingest_repository", repo_name=payload.name):
+            service = IngestionService(cfg)
+            snapshot = service.ingest_repository(
+                db,
+                name=payload.name,
+                remote_url=payload.remote_url,
+                branch=payload.branch,
+                idempotency_key=idempotency_key,
+            )
+            RKGService().index_snapshot(db, snapshot.id)
         return RepositoryCreateResponse(
             repo_id=snapshot.repo_id,
             snapshot_id=snapshot.id,
