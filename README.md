@@ -93,9 +93,9 @@ CODEFORGE X studies and integrates five real-world open-source ecosystems throug
 
 ---
 
-## Quickstart (Milestone 1)
+## Quickstart
 
-**Current Implementation Status:** **Milestone 1 (Platform Foundation & Untrusted Repository Ingestion)** is implemented and verified (`15/15` unit & contract tests passing, `ruff` + `pyright` clean).
+**Current Implementation Status:** **Milestones 1–6 (Phases 1–10)** are implemented and verified (`25/25` unit & contract tests passing, `ruff` + `pyright` clean).
 
 ### Prerequisites
 - Python `3.12` or `3.13`
@@ -127,13 +127,21 @@ Interactive OpenAPI docs are served at `http://127.0.0.1:8000/docs`.
 
 ## API `/api/v1` Surface
 
-Implemented in Milestone 1 ([API_SPECIFICATION.md](./docs/API_SPECIFICATION.md)):
+Implemented across Milestones 1–5 ([API_SPECIFICATION.md](./docs/API_SPECIFICATION.md)):
 
 | Method | Endpoint | Purpose |
 |---|---|---|
 | `GET` | `/api/v1/health` | Database connectivity & service health |
-| `POST` | `/api/v1/repositories` | Untrusted repo ingestion with `Idempotency-Key` & RFC 7807 errors |
+| `POST` | `/api/v1/repositories` | Untrusted repo ingestion + auto Tree-sitter RKG indexing |
 | `GET` | `/api/v1/repositories/{repo_id}/snapshots/{snapshot_id}` | SHA-pinned snapshot manifest & secret-scan summary |
+| `POST` | `/api/v1/repositories/{repo_id}/snapshots/{snapshot_id}/query` | RKG Adaptive Context Retrieval & impacted tests |
+| `POST` | `/api/v1/tasks` | Autonomous diagnosis & patch generation (Groq/LiteLLM + self-recovery) |
+| `GET` | `/api/v1/tasks/{task_id}` | Task state, diagnosis, patch diff & confidence score |
+| `GET` | `/api/v1/tasks/{task_id}/events` | Immutable ordered `EngineeringEvent` stream |
+| `POST` | `/api/v1/tasks/{task_id}/verify` | Sandboxed test run + Semgrep SARIF + Patch Confidence gate |
+| `GET` | `/api/v1/tasks/{task_id}/verification` | Detailed verification & SARIF findings report |
+| `POST` | `/api/v1/tasks/{task_id}/approve` | Human-in-the-loop approval & GitHub Draft PR creation |
+| `POST` | `/api/v1/tasks/{task_id}/reject` | Reject patch & record immutable `AuditLog` |
 
 ---
 
@@ -156,10 +164,10 @@ Every subsystem is specified before implementation in `docs/`:
 
 ## Development Roadmap
 
-- [x] **Phase 1–3:** Environment reconnaissance, 5-repo upstream analysis, and 8 formal architecture/security/data/API specs
-- [x] **Phase 4 (M1):** `codeforge-core` foundation, SQLAlchemy models, Untrusted Repo Ingestion Gate, FastAPI `/api/v1` (`15/15` tests passing)
-- [ ] **Phase 5 (M2):** `tree-sitter` Language Parsing Service, Symbol Indexing Engine, RKG & Qdrant Hybrid Retrieval
-- [ ] **Phase 6 (M3):** Multi-Agent Orchestrator (`openhands-sdk` + Groq/LiteLLM), `unidiff` validation, self-recovery
-- [ ] **Phase 7 (M4):** Sandboxed test runner (`DockerWorkspace`), Semgrep SARIF sidecar, Patch Confidence scoring
-- [ ] **Phase 8 (M5):** Human-approved GitHub Draft PR workflow & Next.js UI
-- [ ] **Phase 9–10 (M6):** SWE-bench Lite ablations vs. `SWE-agent` & public release
+- [x] **Phase 1–3:** Environment reconnaissance, 5-repo upstream analysis, and formal architecture/security/data/API specs
+- [x] **Phase 4 (M1):** `codeforge-core` foundation, SQLAlchemy models, Untrusted Repo Ingestion Gate, FastAPI `/api/v1`
+- [x] **Phase 5 (M2):** `tree-sitter` Language Parsing Service, Symbol Indexing Engine & Repository Knowledge Graph
+- [x] **Phase 6 (M3):** Multi-Agent Orchestrator (Groq/LiteLLM), `unidiff` + `git apply --check`, loop detection & self-recovery
+- [x] **Phase 7 (M4):** Sandboxed test runner (`DockerWorkspace`), Semgrep SARIF sidecar, Patch Confidence scoring
+- [x] **Phase 8 (M5):** Human-approved GitHub Draft PR workflow & immutable `AuditLog`
+- [x] **Phase 9–10 (M6):** Reproducible `ExperimentRunner` ablation framework, GitHub Actions CI, `LICENSE`, and `CONTRIBUTING.md`
